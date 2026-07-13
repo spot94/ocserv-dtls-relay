@@ -1,0 +1,82 @@
+# =============================================================================
+#  VM-Server (VM2) — DTLS-туннель OpenConnect в Docker (bridge + проброс портов)
+#
+#  Деплой:
+#     cp ../.env.example .env      # единый .env (тот же, что и на VM-Client)
+#     docker compose up -d --build
+#
+#  БЕЗ network_mode: host — для тщательного контроля трафика. Наружу торчит
+#  только явно проброшенное (OC_PORT/tcp+udp). Интерфейс туннеля vpns
+#  (192.168.100.1) остаётся внутри netns контейнера ocserv, а 3X-UI входит в тот
+#  же namespace (network_mode: "service:ocserv") и слушает SOCKS5 на 192.168.100.1.
+#
+#  ВНИМАНИЕ: опубликованные порты обходят UFW. Фильтруйте их через цепочку
+#  iptables DOCKER-USER и/или облачный security group, а не только ufw.
+# =============================================================================
+
+networks:
+  server-net:
+    driver: bridge
+
+services:
+  ocserv:
+    build: ./ocserv
+    image: ocserv:local
+    container_name: ocserv
+    networks:
+      - server-net
+    ports:
+      - "${OC_PORT:-443}:${OC_PORT:-443}/tcp"          # контрольный канал (TLS)
+      - "${OC_UDP_PORT:-443}:${OC_UDP_PORT:-443}/udp"  # DTLS
+      # Для CERT_MODE=letsencrypt раскомментируйте на время выпуска/продления:
+      # - "80:80/tcp"
+      # Панель 3X-UI — только локально (доступ через SSH-туннель), не наружу:
+      # - "127.0.0.1:2053:2053"
+    cap_add:
+      - NET_ADMIN            # нужен для создания tun-интерфейса vpns
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      # чтобы 3X-UI мог bind на 192.168.100.1 (namespaced, без прав на хост)
+      - net.ipv4.ip_nonlocal_bind=1
+    env_file:
+      - .env
+    volumes:
+      - ocserv-state:/etc/ocserv
+      - letsencrypt:/etc/letsencrypt
+    healthcheck:
+      # ocserv «жив», если слушает контрольный TCP-порт.
+      test: ["CMD-SHELL", "ss -ltnH 'sport = :${OC_PORT:-443}' | grep -q . || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # SOCKS5-выход через 3X-UI. Разделяет сетевой namespace с ocserv, поэтому
+  # видит vpns/192.168.100.1 без host-сети. Включается профилем:
+  #   docker compose --profile with-3xui up -d
+  # Свой порт (2053) 3x-ui не публикует — маппинг задаётся на сервисе ocserv
+  # (см. закомментированную строку выше), т.к. namespace общий.
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:latest
+    container_name: 3x-ui
+    profiles: ["with-3xui"]
+    network_mode: "service:ocserv"
+    volumes:
+      - 3x-ui-data-server:/etc/x-ui
+      - 3x-ui-cert-server:/root/cert
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    # Стартуем только после того, как ocserv стал healthy (vpns поднят,
+    # порт слушается) — иначе bind SOCKS5 на 192.168.100.1 не удастся.
+    depends_on:
+      ocserv:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ocserv-state:
+  letsencrypt:
+  3x-ui-data-server:
+  3x-ui-cert-server:

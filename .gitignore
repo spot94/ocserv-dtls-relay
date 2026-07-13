@@ -1,0 +1,3 @@
+# Секреты не коммитим — .env на любой глубине (docker/.env, server/.env, client/.env).
+# Шаблон .env.example коммитится (это не .env).
+.env

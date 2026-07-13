@@ -1,0 +1,3 @@
+# Всё содержимое исполняется/используется в Linux-контейнерах —
+# принудительно LF, чтобы CRLF не сломал entrypoint.sh/Dockerfile.
+* text=auto eol=lf

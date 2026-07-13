@@ -1,0 +1,70 @@
+# =============================================================================
+#  VM-Client (VM1) — openconnect + 3X-UI в Docker
+#
+#  Деплой:
+#     cp ../.env.example .env      # единый .env (тот же, что и на VM-Server)
+#     docker compose up -d --build
+#
+#  Сеть vpn-net создаёт сам compose (ручной docker network create не нужен).
+#  Все адреса берутся из .env с дефолтами — хардкода нет: меняете значения в
+#  .env, и compose с iptables подхватывают их автоматически.
+#
+#  openconnect (OPENCONNECT_IP) держит туннель; 3x-ui (XUI_IP) ходит
+#  в туннельную подсеть TUN_SUBNET через него.
+# =============================================================================
+
+networks:
+  vpn-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.74.5.0/24}
+          gateway: ${DOCKER_GATEWAY:-172.74.5.1}
+
+volumes:
+  3x-ui-data:
+
+services:
+  openconnect:
+    build: ./openconnect
+    image: openconnect:local
+    container_name: openconnect
+    networks:
+      vpn-net:
+        ipv4_address: ${OPENCONNECT_IP:-172.74.5.103}
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      - net.ipv4.ip_forward=1
+    env_file:
+      - .env
+    # privileged нужен для tun и iptables внутри контейнера. Убрать можно,
+    # если net.ipv4.ip_forward=1 включён на хосте VM-Client.
+    privileged: true
+    restart: unless-stopped
+
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:latest
+    container_name: 3x-ui
+    networks:
+      vpn-net:
+        ipv4_address: ${XUI_IP:-172.74.5.101}
+    cap_add:
+      - NET_ADMIN
+    # Маршрут к туннельной подсети через контейнер openconnect, затем x-ui.
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ip route add ${TUN_SUBNET:-192.168.100.0/24} via ${OPENCONNECT_IP:-172.74.5.103} 2>/dev/null || true; exec /app/x-ui"]
+    volumes:
+      - 3x-ui-data:/etc/x-ui
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    restart: unless-stopped
+    ports:
+      - "2053:2053"
+      # Добавьте свои inbound-порты 3x-ui, например:
+      # - "443:443"
+    depends_on:
+      - openconnect

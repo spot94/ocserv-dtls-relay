@@ -1,0 +1,57 @@
+# =============================================================================
+#  VM-Server (VM2) — запасной вариант с сетью host.
+#  Проще (ocserv слушает порты прямо на ВМ, vpns появляется на хосте), но
+#  контейнеры получают полный доступ к сети хоста и меньше контроля над трафиком.
+#  Рекомендуемый путь — bridge + проброс портов: docker-compose.yml.
+#
+#  Деплой:
+#     cp ../.env.example .env
+#     docker compose -f docker-compose.host.yml up -d --build
+# =============================================================================
+
+services:
+  ocserv:
+    build: ./ocserv
+    image: ocserv:local
+    container_name: ocserv
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    # privileged упрощает создание tun и правку sysctl на выделенной ВМ-выходе.
+    privileged: true
+    env_file:
+      - .env
+    volumes:
+      - ocserv-state:/etc/ocserv
+      - letsencrypt:/etc/letsencrypt
+    healthcheck:
+      test: ["CMD-SHELL", "ss -ltnH 'sport = :${OC_PORT:-443}' | grep -q . || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:latest
+    container_name: 3x-ui
+    profiles: ["with-3xui"]
+    network_mode: host
+    volumes:
+      - 3x-ui-data-server:/etc/x-ui
+      - 3x-ui-cert-server:/root/cert
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    depends_on:
+      ocserv:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ocserv-state:
+  letsencrypt:
+  3x-ui-data-server:
+  3x-ui-cert-server:

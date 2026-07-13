@@ -1,0 +1,41 @@
+# =============================================================================
+#  VM-Client (VM1) — вариант с сетью host.
+#  Проще (не нужна отдельная сеть vpn-net), но контейнеры получают полный
+#  доступ к сети хоста. Туннель vpns/tun-vpn появляется прямо на VM-Client,
+#  поэтому 3x-ui (host) достаёт до 192.168.100.1 без отдельного маршрута.
+#
+#  Деплой:
+#     cp ../.env.example .env
+#     docker compose -f docker-compose.host.yml up -d --build
+# =============================================================================
+
+services:
+  openconnect:
+    build: ./openconnect
+    image: openconnect:local
+    container_name: openconnect
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    privileged: true
+    env_file:
+      - .env
+    restart: unless-stopped
+
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:latest
+    container_name: 3x-ui
+    network_mode: host
+    volumes:
+      - 3x-ui-data:/etc/x-ui
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    restart: unless-stopped
+    depends_on:
+      - openconnect
+
+volumes:
+  3x-ui-data:
