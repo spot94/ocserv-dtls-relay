@@ -21,7 +21,7 @@ networks:
 services:
   ocserv:
     build: ./ocserv
-    image: ocserv:local
+    image: ${IMAGE_PREFIX:-ghcr.io/spot94}/ocserv:${IMAGE_TAG:-latest}
     container_name: ocserv
     networks:
       - server-net

@@ -12,7 +12,7 @@
 services:
   openconnect:
     build: ./openconnect
-    image: openconnect:local
+    image: ${IMAGE_PREFIX:-ghcr.io/spot94}/openconnect:${IMAGE_TAG:-latest}
     container_name: openconnect
     network_mode: host
     cap_add:

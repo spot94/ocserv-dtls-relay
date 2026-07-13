@@ -27,7 +27,7 @@ volumes:
 services:
   openconnect:
     build: ./openconnect
-    image: openconnect:local
+    image: ${IMAGE_PREFIX:-ghcr.io/spot94}/openconnect:${IMAGE_TAG:-latest}
     container_name: openconnect
     networks:
       vpn-net:

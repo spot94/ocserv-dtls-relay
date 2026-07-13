@@ -29,6 +29,7 @@
 .
 ├── .env.example      # единый шаблон секретов для ОБЕИХ ВМ
 ├── gen-env.sh        # генератор .env со случайными паролями
+├── .github/workflows/build-images.yml  # CI: сборка и пуш образов в GHCR
 ├── server/           # VM-Server (VM2)
 │   ├── docker-compose.yml         # bridge + проброс портов (рекомендуется)
 │   ├── docker-compose.host.yml    # альтернатива: сеть host
@@ -46,6 +47,42 @@
                         openconnect ◄──DTLS(UDP)+TLS(TCP)──► ocserv
                              192.168.100.2                    192.168.100.1
 ```
+
+---
+
+## Образы в GHCR
+
+Образы `ocserv` и `openconnect` берутся из GitHub Container Registry:
+`ghcr.io/<owner>/ocserv` и `ghcr.io/<owner>/openconnect`. Задаётся в `.env`:
+
+```bash
+IMAGE_PREFIX=ghcr.io/<ваш-github-логин>   # в нижнем регистре
+IMAGE_TAG=latest
+```
+
+Два способа получить образы:
+
+- **Собрать локально** (дефолт в шагах ниже): `docker compose up -d --build` —
+  compose соберёт образ и затегает его именем `IMAGE_PREFIX/...:IMAGE_TAG`.
+- **Подтянуть готовые из GHCR** (без сборки на ВМ):
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
+
+**Публикация вручную** (с машины сборки):
+```bash
+echo "$GHCR_PAT" | docker login ghcr.io -u <owner> --password-stdin   # PAT: write:packages
+cd server  && docker compose build && docker compose push   # ocserv
+cd ../client && docker compose build && docker compose push  # openconnect
+```
+
+**Публикация через CI:** workflow [.github/workflows/build-images.yml](.github/workflows/build-images.yml)
+собирает и пушит оба образа в GHCR при push в `main` и по тегам `v*`
+(на `GITHUB_TOKEN`, без секретов). Тег `latest` — для `main`, `vX.Y.Z` — для релизов.
+
+> Пакеты GHCR по умолчанию **приватные**. Чтобы `docker compose pull` работал на
+> ВМ: либо сделайте пакеты публичными (Packages → Package settings → Change
+> visibility), либо выполните `docker login ghcr.io` на ВМ с PAT (`read:packages`).
 
 ---
 
