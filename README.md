@@ -1,4 +1,7 @@
-# DTLS-туннель OpenConnect: деплой docker → docker
+# ocserv-dtls-relay
+
+**«Под ключ» docker→docker DTLS-туннель OpenConnect (`ocserv`) между двумя ВМ:
+трафик Xray/3X-UI выходит в интернет через SOCKS5 с IP второй ВМ.**
 
 Полностью контейнеризованный деплой туннеля: **и сервер (ocserv на VM-Server), и
 клиент (openconnect на VM-Client) работают в Docker**. Никакой установки пакетов
