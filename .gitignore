@@ -1,3 +1,11 @@
-# Секреты не коммитим — .env на любой глубине (docker/.env, server/.env, client/.env).
+# Секреты не коммитим — .env на любой глубине (server/.env, client/.env).
 # Шаблон .env.example коммитится (это не .env).
 .env
+
+# Устаревшие материалы прежнего (нативного) подхода — вне репозитория.
+# Актуальны только docker-путь и README.md (+ gen-env.sh).
+/install-server.sh
+/install-client.sh
+/cleanup-client.sh
+/openconnect-dtls-tunnel.md
+/VM1-VM2-OpenConnect-3xui-Guide.md

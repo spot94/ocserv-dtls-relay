@@ -11,10 +11,10 @@
 
 ## Что изменилось по сравнению со скриптами
 
-| Было (скрипты) | Стало (docker → docker) |
+| Было (нативная установка) | Стало (docker → docker) |
 |----------------|--------------------------|
-| `install-server.sh` (apt + certbot + systemd на хосте) | контейнер `ocserv` (`server/`) |
-| `install-client.sh` (apt + systemd на хосте) | контейнер `openconnect` (`client/`) |
+| Сервер: apt + certbot + systemd на хосте | контейнер `ocserv` (`server/`) |
+| Клиент: apt + systemd на хосте | контейнер `openconnect` (`client/`) |
 | Учётки генерятся на сервере, копируются в клиент вручную | **единый `.env`** на обе ВМ |
 | pin-sha256 копируется вручную | клиент **определяет pin сам** (self-signed) |
 | Сертификат — только Let's Encrypt (нужен домен) | `CERT_MODE=selfsigned` (без домена) **или** `letsencrypt` |
@@ -252,6 +252,15 @@ sudo docker inspect ghcr.io/mhsanaei/3x-ui:latest | grep -A5 Entrypoint
 
 Базовый уровень уже включён: TCP-канал на 443 маскируется под HTTPS, а
 `CAMO_SECRET` защищает от активного зондирования (ocserv отвечает как обычный
-сайт без секрета). Более глубокие слои (Let's Encrypt-домен, udp2raw/phantun для
-DTLS, внешний Cloak/Trojan) описаны в
-[openconnect-dtls-tunnel.md](openconnect-dtls-tunnel.md), Часть 7.
+сайт без секрета). Если этого мало, слои усиления по возрастанию сложности:
+
+1. **Реальный домен + Let's Encrypt** (`CERT_MODE=letsencrypt`) — валидный
+   сертификат вместо самоподписанного, меньше маркеров VPN.
+2. **Убрать DTLS/UDP** (`OC_DTLS=no`) — весь трафик одним TLS-потоком по TCP/443,
+   почти неотличим от HTTPS; платим скоростью.
+3. **Обернуть DTLS в faketcp** (`udp2raw`/`phantun`) — UDP прячется под видом TCP,
+   DPI не видит DTLS-рукопожатия.
+4. **Внешний обфусцирующий слой** (Cloak / Trojan / Shadowsocks+plugin) поверх
+   туннеля — максимум маскировки, но двойная инкапсуляция и оверхед.
+
+Начинайте с уровня 1 и добавляйте следующие, только если туннель всё равно режут.
