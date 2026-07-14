@@ -18,8 +18,8 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: ${DOCKER_SUBNET:-172.74.5.0/24}
-          gateway: ${DOCKER_GATEWAY:-172.74.5.1}
+        - subnet: ${DOCKER_SUBNET:-192.0.2.0/24}
+          gateway: ${DOCKER_GATEWAY:-192.0.2.1}
 
 volumes:
   3x-ui-data:
@@ -31,7 +31,7 @@ services:
     container_name: openconnect
     networks:
       vpn-net:
-        ipv4_address: ${OPENCONNECT_IP:-172.74.5.103}
+        ipv4_address: ${OPENCONNECT_IP:-192.0.2.103}
     cap_add:
       - NET_ADMIN
       - NET_RAW
@@ -51,13 +51,13 @@ services:
     container_name: 3x-ui
     networks:
       vpn-net:
-        ipv4_address: ${XUI_IP:-172.74.5.101}
+        ipv4_address: ${XUI_IP:-192.0.2.101}
     cap_add:
       - NET_ADMIN
     # Маршруты к туннельным подсетям через контейнер(ы) openconnect, затем x-ui.
     # Один туннель — по умолчанию (TUN_SUBNET via OPENCONNECT_IP). Для нескольких
     # туннелей задайте TUN_ROUTES: пары "подсеть via шлюз" через ';', напр.:
-    #   TUN_ROUTES=192.168.100.0/24 via 172.74.5.103;192.168.101.0/24 via 172.74.5.113
+    #   TUN_ROUTES=192.168.100.0/24 via 192.0.2.103;192.168.101.0/24 via 192.0.2.113
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -72,7 +72,7 @@ services:
       - TZ=${TZ:-Europe/Moscow}
       - TUN_ROUTES=${TUN_ROUTES:-}
       - TUN_SUBNET=${TUN_SUBNET:-192.168.100.0/24}
-      - OPENCONNECT_IP=${OPENCONNECT_IP:-172.74.5.103}
+      - OPENCONNECT_IP=${OPENCONNECT_IP:-192.0.2.103}
     restart: unless-stopped
     ports:
       - "2053:2053"

@@ -17,7 +17,7 @@ CERT_MODE="${CERT_MODE:-selfsigned}"
 OC_INTERFACE="${OC_INTERFACE:-tun-vpn}"
 OC_DTLS="${OC_DTLS:-yes}"
 OC_PIN="${OC_PIN:-}"
-DOCKER_SUBNET="${DOCKER_SUBNET:-172.74.5.0/24}"
+DOCKER_SUBNET="${DOCKER_SUBNET:-192.0.2.0/24}"
 TUN_SUBNET="${TUN_SUBNET:-192.168.100.0/24}"
 
 # Собираем URL подключения (с camouflage-секретом, если задан).

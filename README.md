@@ -83,7 +83,7 @@ docker compose pull && docker compose up -d
 - `TUNNEL_PASS`, `CAMO_SECRET`, `SOCKS_PASS` — стойкие секреты.
 
 Сетевые адреса (`DOCKER_SUBNET`, `DOCKER_GATEWAY`, `OPENCONNECT_IP`, `XUI_IP`,
-`TUN_SUBNET`) имеют рабочие дефолты — трогайте, только если подсеть `172.74.5.0/24`
+`TUN_SUBNET`) имеют рабочие дефолты — трогайте, только если подсеть `192.0.2.0/24`
 конфликтует с уже занятой на хосте. Хардкода в compose нет: значение из `.env`
 подхватывают и compose, и iptables.
 
@@ -185,7 +185,7 @@ docker compose logs -f openconnect
 
 ```bash
 sudo docker exec 3x-ui ip route | grep 192.168.100
-# 192.168.100.0/24 via 172.74.5.103
+# 192.168.100.0/24 via 192.0.2.103
 
 sudo docker exec 3x-ui curl --max-time 10 \
   --socks5-hostname socksuser:ВАШ_SOCKS_PASS@192.168.100.1:1080 \
@@ -293,7 +293,7 @@ Routing rule — направить нужный inbound в этот outbound (�
 services:
   # первый туннель — как в базовом compose (env из .env)
   openconnect:
-    # ... без изменений, IP 172.74.5.103, TUN_SUBNET 192.168.100.0/24 ...
+    # ... без изменений, IP 192.0.2.103, TUN_SUBNET 192.168.100.0/24 ...
 
   # второй туннель — к другому серверу
   openconnect-2:
@@ -301,7 +301,7 @@ services:
     container_name: openconnect-2
     networks:
       vpn-net:
-        ipv4_address: 172.74.5.113        # свой IP
+        ipv4_address: 192.0.2.113        # свой IP
     cap_add: [NET_ADMIN, NET_RAW]
     devices: ["/dev/net/tun:/dev/net/tun"]
     privileged: true
@@ -313,7 +313,7 @@ services:
       - CERT_MODE=selfsigned
       - OC_INTERFACE=tun-vpn2             # уникальное имя интерфейса
       - TUN_SUBNET=192.168.101.0/24       # своя туннельная подсеть
-      - DOCKER_SUBNET=172.74.5.0/24
+      - DOCKER_SUBNET=192.0.2.0/24
     restart: unless-stopped
 
   3x-ui:
@@ -324,7 +324,7 @@ services:
 В `.env` — перечислить маршруты (`подсеть via IP_соответствующего_openconnect`):
 
 ```bash
-TUN_ROUTES=192.168.100.0/24 via 172.74.5.103;192.168.101.0/24 via 172.74.5.113
+TUN_ROUTES=192.168.100.0/24 via 192.0.2.103;192.168.101.0/24 via 192.0.2.113
 ```
 
 Дальше в 3x-ui заводите **по одному SOCKS-outbound на сервер** (`192.168.100.1:1080`,
