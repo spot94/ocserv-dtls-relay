@@ -1,0 +1,83 @@
+# =============================================================================
+#  VM-Server (VM2) — вариант для Portainer (Web editor / Stacks)
+#
+#  Отличия от docker-compose.yml:
+#    - НЕТ build: образы только тянутся из GHCR (сначала опубликуйте их).
+#    - environment: вместо env_file: — переменные берутся из поля
+#      "Environment variables" стека и подставляются интерполяцией. Не зависит
+#      от пути к stack.env (частая причина ошибки "stack.env not found").
+#
+#  Как деплоить — см. README, раздел «Деплой через Portainer».
+#  Для сервиса 3x-ui задайте в переменных стека:  COMPOSE_PROFILES=with-3xui
+#
+#  ВНИМАНИЕ: опубликованные порты обходят UFW — фильтруйте через DOCKER-USER
+#  и/или security group.
+# =============================================================================
+
+networks:
+  server-net:
+    driver: bridge
+
+services:
+  ocserv:
+    image: ${IMAGE_PREFIX:-ghcr.io/spot94}/ocserv:${IMAGE_TAG:-latest}
+    container_name: ocserv
+    networks:
+      - server-net
+    ports:
+      - "${OC_PORT:-443}:${OC_PORT:-443}/tcp"          # контрольный канал (TLS)
+      - "${OC_UDP_PORT:-443}:${OC_UDP_PORT:-443}/udp"  # DTLS
+      # Для CERT_MODE=letsencrypt раскомментируйте на время выпуска/продления:
+      # - "80:80/tcp"
+      # Панель 3X-UI — только локально (доступ через SSH-туннель), не наружу:
+      # - "127.0.0.1:2053:2053"
+    cap_add:
+      - NET_ADMIN            # нужен для создания tun-интерфейса vpns
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      # чтобы 3X-UI мог bind на 192.168.100.1 (namespaced, без прав на хост)
+      - net.ipv4.ip_nonlocal_bind=1
+    environment:
+      - SERVER_HOST=${SERVER_HOST}
+      - OC_PORT=${OC_PORT:-443}
+      - OC_UDP_PORT=${OC_UDP_PORT:-443}
+      - CERT_MODE=${CERT_MODE:-selfsigned}
+      - LE_EMAIL=${LE_EMAIL:-}
+      - TUNNEL_USER=${TUNNEL_USER}
+      - TUNNEL_PASS=${TUNNEL_PASS}
+      - CAMO_SECRET=${CAMO_SECRET:-}
+      - TUN_SUBNET=${TUN_SUBNET:-192.168.100.0/24}
+    volumes:
+      - ocserv-state:/etc/ocserv
+      - letsencrypt:/etc/letsencrypt
+    healthcheck:
+      test: ["CMD-SHELL", "ss -ltnH 'sport = :${OC_PORT:-443}' | grep -q . || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # SOCKS5-выход через 3X-UI. Включается переменной стека COMPOSE_PROFILES=with-3xui.
+  # Разделяет netns с ocserv → слушает SOCKS5 на 192.168.100.1 без host-сети.
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:latest
+    container_name: 3x-ui
+    profiles: ["with-3xui"]
+    network_mode: "service:ocserv"
+    volumes:
+      - 3x-ui-data-server:/etc/x-ui
+      - 3x-ui-cert-server:/root/cert
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    depends_on:
+      ocserv:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ocserv-state:
+  letsencrypt:
+  3x-ui-data-server:
+  3x-ui-cert-server:

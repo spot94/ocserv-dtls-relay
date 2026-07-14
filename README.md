@@ -34,12 +34,14 @@
 ├── gen-env.sh        # генератор .env со случайными паролями
 ├── .github/workflows/build-images.yml  # CI: сборка и пуш образов в GHCR
 ├── server/           # VM-Server (VM2)
-│   ├── docker-compose.yml         # bridge + проброс портов (рекомендуется)
-│   ├── docker-compose.host.yml    # альтернатива: сеть host
+│   ├── docker-compose.yml           # bridge + проброс портов (рекомендуется)
+│   ├── docker-compose.host.yml      # альтернатива: сеть host
+│   ├── docker-compose.portainer.yml # для Portainer (pull-only, environment:)
 │   └── ocserv/{Dockerfile,entrypoint.sh}
 └── client/           # VM-Client (VM1)
-    ├── docker-compose.yml         # bridge-сеть vpn-net (compose создаёт сам)
-    ├── docker-compose.host.yml    # альтернатива: сеть host
+    ├── docker-compose.yml           # bridge-сеть vpn-net (compose создаёт сам)
+    ├── docker-compose.host.yml      # альтернатива: сеть host
+    ├── docker-compose.portainer.yml # для Portainer (pull-only, environment:)
     └── openconnect/{Dockerfile,entrypoint.sh}
 ```
 
@@ -253,6 +255,51 @@ Routing rule — направить нужный inbound в этот outbound (�
 
 ---
 
+## Деплой через Portainer
+
+Альтернатива CLI-шагам 0–2. Используйте специальные файлы
+`server/docker-compose.portainer.yml` и `client/docker-compose.portainer.yml`.
+Их отличия от базовых:
+
+- **нет `build:`** — образы только тянутся из GHCR (публикацию см. в разделе
+  «Образы в GHCR»);
+- **`environment:` вместо `env_file:`** — переменные берутся из поля
+  *Environment variables* стека и подставляются интерполяцией. Это убирает
+  типичную ошибку `env file ... /stack.env not found` (она возникает, когда
+  относительный `env_file` не совпадает с местом, куда Portainer кладёт
+  `stack.env`).
+
+### Предусловия
+
+1. Образы **опубликованы** в GHCR (`git push` → CI, либо `docker compose build && push`).
+2. Если пакеты GHCR **приватные** — добавьте реестр в Portainer
+   (**Registries → Add registry**, `ghcr.io`, логин + PAT c `read:packages`)
+   либо сделайте пакеты Public.
+3. На хосте загружен модуль tun: `sudo modprobe tun` (+ в автозагрузку).
+
+### Шаги (на каждой ВМ — свой стек)
+
+1. **Stacks → Add stack → Web editor.** Имя, например, `dtls-server` (или `dtls-client`).
+2. Вставьте **содержимое** нужного `*.portainer.yml` (именно как корневой файл,
+   не в подпапку `server/` — иначе относительные пути разъезжаются).
+3. **Environment variables** — заполните значения (удобно кнопкой
+   *Load variables from .env file*, взяв `.env` из `gen-env.sh`). Минимум:
+   `IMAGE_PREFIX`, `SERVER_HOST`, `TUNNEL_USER`, `TUNNEL_PASS`, `CAMO_SECRET`,
+   `CERT_MODE` (и `LE_EMAIL` при letsencrypt).
+4. **Только для сервера** — добавьте переменную стека, чтобы поднялся SOCKS5-3x-ui:
+   ```
+   COMPOSE_PROFILES=with-3xui
+   ```
+5. **Deploy the stack.** При обновлении образа используйте на стеке опцию
+   *Re-pull image and redeploy*.
+6. Дальше настройте 3X-UI как в шагах выше: на сервере — SOCKS5 **inbound**
+   (`socks-in`), на клиенте — **outbound** (`socks-out`) + routing rule.
+
+> Если меняли сетевые адреса/порты — заводите их именно в *Environment variables*
+> стека (для интерполяции). Значения по умолчанию подставятся сами, если поле пустое.
+
+---
+
 ## Частые проблемы
 
 ### DTLS не поднимается (`DTLS handshake failed`)
@@ -285,6 +332,20 @@ openconnect`. Либо задайте `OC_PIN=pin-sha256:...` в `.env` вруч
 sudo docker inspect ghcr.io/mhsanaei/3x-ui:latest | grep -A5 Entrypoint
 ```
 При необходимости поправьте `command` в `client/docker-compose.yml`.
+
+### Portainer: `env file ... /stack.env not found`
+Base-compose использует `env_file`, а его относительный путь не совпадает с
+местом, куда Portainer кладёт `stack.env` (частый случай — compose в подпапке
+`server/`). Используйте `*.portainer.yml` (там `environment:` вместо `env_file:`)
+и вставляйте compose как **корневой** файл стека. Переменные задавайте в поле
+*Environment variables* стека.
+
+### Portainer: на сервере не поднялся 3x-ui
+Профиль не активирован. Добавьте переменную стека `COMPOSE_PROFILES=with-3xui`.
+
+### Portainer: `pull access denied` / `unauthorized`
+Пакеты GHCR приватные. Сделайте их Public или добавьте реестр `ghcr.io`
+с PAT (`read:packages`) в **Registries**.
 
 ---
 
