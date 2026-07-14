@@ -280,6 +280,64 @@ Routing rule — направить нужный inbound в этот outbound (�
 
 ---
 
+## Несколько туннелей из одного 3x-ui
+
+Схема: **один `3x-ui` + несколько контейнеров `openconnect`**, каждый — отдельный
+туннель к своему серверу. У каждого туннеля должны быть **свои** `TUN_SUBNET`,
+`OPENCONNECT_IP` (в пределах `DOCKER_SUBNET`), `OC_INTERFACE` и `container_name`.
+3x-ui получает по маршруту в каждую туннельную подсеть через список `TUN_ROUTES`.
+
+Пример: добавить второй туннель в `client/docker-compose.yml`.
+
+```yaml
+services:
+  # первый туннель — как в базовом compose (env из .env)
+  openconnect:
+    # ... без изменений, IP 172.74.5.103, TUN_SUBNET 192.168.100.0/24 ...
+
+  # второй туннель — к другому серверу
+  openconnect-2:
+    image: ${IMAGE_PREFIX:-ghcr.io/spot94}/openconnect:${IMAGE_TAG:-latest}
+    container_name: openconnect-2
+    networks:
+      vpn-net:
+        ipv4_address: 172.74.5.113        # свой IP
+    cap_add: [NET_ADMIN, NET_RAW]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    privileged: true
+    environment:                          # свой сервер и свои значения
+      - SERVER_HOST=vpn2.example.com
+      - TUNNEL_USER=tunneluser
+      - TUNNEL_PASS=...
+      - CAMO_SECRET=...
+      - CERT_MODE=selfsigned
+      - OC_INTERFACE=tun-vpn2             # уникальное имя интерфейса
+      - TUN_SUBNET=192.168.101.0/24       # своя туннельная подсеть
+      - DOCKER_SUBNET=172.74.5.0/24
+    restart: unless-stopped
+
+  3x-ui:
+    # ... + зависимость от обоих туннелей ...
+    depends_on: [openconnect, openconnect-2]
+```
+
+В `.env` — перечислить маршруты (`подсеть via IP_соответствующего_openconnect`):
+
+```bash
+TUN_ROUTES=192.168.100.0/24 via 172.74.5.103;192.168.101.0/24 via 172.74.5.113
+```
+
+Дальше в 3x-ui заводите **по одному SOCKS-outbound на сервер** (`192.168.100.1:1080`,
+`192.168.101.1:1080`, …) и routing-правилами направляете нужные inbound в нужный
+outbound. Каждый outbound уходит в свой туннель, а значит — в интернет с IP своего
+сервера.
+
+> Тот же принцип для host-режима проще: там tun-интерфейсы появляются прямо на
+> хосте, 3x-ui (host) достаёт до всех `192.168.10x.1` без `TUN_ROUTES` — нужны лишь
+> уникальные `OC_INTERFACE` и `TUN_SUBNET` у каждого openconnect.
+
+---
+
 ## Частые проблемы
 
 ### `The futex facility returned an unexpected error code`

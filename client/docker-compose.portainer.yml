@@ -59,13 +59,25 @@ services:
         ipv4_address: ${XUI_IP:-172.74.5.101}
     cap_add:
       - NET_ADMIN
-    # Маршрут к туннельной подсети через контейнер openconnect, затем x-ui.
+    # Маршруты к туннельным подсетям через контейнер(ы) openconnect, затем x-ui.
+    # Один туннель — по умолчанию (TUN_SUBNET via OPENCONNECT_IP). Для нескольких
+    # туннелей задайте TUN_ROUTES: пары "подсеть via шлюз" через ';', напр.:
+    #   TUN_ROUTES=192.168.100.0/24 via 172.74.5.103;192.168.101.0/24 via 172.74.5.113
     entrypoint: ["/bin/sh", "-c"]
-    command: ["ip route add ${TUN_SUBNET:-192.168.100.0/24} via ${OPENCONNECT_IP:-172.74.5.103} 2>/dev/null || true; exec /app/x-ui"]
+    command:
+      - |
+        routes="$$TUN_ROUTES"
+        [ -z "$$routes" ] && routes="$$TUN_SUBNET via $$OPENCONNECT_IP"
+        IFS=';'; set -- $$routes; IFS=' '
+        for r in "$$@"; do [ -n "$$r" ] && ip route add $$r 2>/dev/null || true; done
+        exec /app/x-ui
     volumes:
       - 3x-ui-data:/etc/x-ui
     environment:
       - TZ=${TZ:-Europe/Moscow}
+      - TUN_ROUTES=${TUN_ROUTES:-}
+      - TUN_SUBNET=${TUN_SUBNET:-192.168.100.0/24}
+      - OPENCONNECT_IP=${OPENCONNECT_IP:-172.74.5.103}
     restart: unless-stopped
     ports:
       - "2053:2053"
