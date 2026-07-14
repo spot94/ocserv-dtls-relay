@@ -45,9 +45,11 @@ services:
       - 3x-ui-cert-server:/root/cert
     environment:
       - TZ=${TZ:-Europe/Moscow}
+    # service_started (не healthy): иначе деплой стека провалится, пока ocserv
+    # не готов, а 3x-ui зависнет в "created". См. пояснение в docker-compose.yml.
     depends_on:
       ocserv:
-        condition: service_healthy
+        condition: service_started
     restart: unless-stopped
 
 volumes:

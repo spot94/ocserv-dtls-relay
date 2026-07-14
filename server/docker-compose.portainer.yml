@@ -72,9 +72,12 @@ services:
       - 3x-ui-cert-server:/root/cert
     environment:
       - TZ=${TZ:-Europe/Moscow}
+    # service_started (не healthy): иначе деплой стека в Portainer провалится,
+    # пока ocserv не готов, а 3x-ui зависнет в "created". Bind SOCKS5 возможен
+    # и до поднятия vpns (включён net.ipv4.ip_nonlocal_bind).
     depends_on:
       ocserv:
-        condition: service_healthy
+        condition: service_started
     restart: unless-stopped
 
 volumes:

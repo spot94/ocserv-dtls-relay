@@ -69,11 +69,14 @@ services:
       - 3x-ui-cert-server:/root/cert
     environment:
       - TZ=${TZ:-Europe/Moscow}
-    # Стартуем только после того, как ocserv стал healthy (vpns поднят,
-    # порт слушается) — иначе bind SOCKS5 на 192.168.100.1 не удастся.
+    # service_started, НЕ service_healthy. 3x-ui делит netns с ocserv и стартует,
+    # как только его контейнер запущен. Гейт по healthy проваливал бы деплой всего
+    # стека, пока ocserv не готов (напр. пока выпускается сертификат), и 3x-ui
+    # завис бы в "created". Bind SOCKS5 на 192.168.100.1 возможен и до поднятия
+    # vpns — включён net.ipv4.ip_nonlocal_bind.
     depends_on:
       ocserv:
-        condition: service_healthy
+        condition: service_started
     restart: unless-stopped
 
 volumes:
