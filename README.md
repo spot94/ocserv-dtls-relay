@@ -282,6 +282,19 @@ Routing rule — направить нужный inbound в этот outbound (�
 
 ## Частые проблемы
 
+### `The futex facility returned an unexpected error code`
+ocserv-воркеры падают на хосте со **старым `libseccomp2`/Docker**: seccomp-профиль
+по умолчанию режет новые syscalls, которые использует свежий glibc контейнера.
+В серверных compose (bridge/portainer) уже стоит `security_opt: seccomp=unconfined`
+— это снимает проблему. Правильное решение — **обновить на хосте `libseccomp2` и
+Docker** (`apt install -y libseccomp2` из backports + свежий Docker), после чего
+строку `seccomp=unconfined` можно убрать.
+
+### `skipping unknown option 'camouflage'`
+Старый ocserv (Ubuntu 22.04 = 1.1.3) не знает camouflage (добавлен в 1.2.0).
+Образ теперь собирается на **ubuntu:24.04** (ocserv 1.2.4) — пересоберите/обновите
+образ (`docker compose pull` или Re-pull в Portainer), и camouflage заработает.
+
 ### Let's Encrypt: `too many failed authorizations` / cert не выпускается
 Почти всегда — **порт 80 не проброшен снаружи** (в серверном compose строка
 `80:80/tcp` закомментирована) или неверная A-запись. Признак в логах: сначала не

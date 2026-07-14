@@ -1,4 +1,6 @@
-FROM ubuntu:22.04
+FROM ubuntu:24.04
+# ubuntu:24.04 → ocserv 1.2.4 (в 22.04 был 1.1.3 без camouflage; опция camouflage
+# добавлена в ocserv 1.2.0).
 
 ENV DEBIAN_FRONTEND=noninteractive
 

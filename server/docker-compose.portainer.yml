@@ -34,6 +34,11 @@ services:
       # - "127.0.0.1:2053:2053"
     cap_add:
       - NET_ADMIN            # нужен для создания tun-интерфейса vpns
+    # На хостах со старым libseccomp2/Docker новый glibc контейнера падает с
+    # "The futex facility returned an unexpected error code". Отключаем seccomp-
+    # фильтр. Лучше обновить libseccomp2/Docker на хосте — тогда строку можно убрать.
+    security_opt:
+      - seccomp=unconfined
     devices:
       - /dev/net/tun:/dev/net/tun
     sysctls:
