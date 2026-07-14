@@ -12,18 +12,6 @@
 - **VM-Server (VM2)** — сервер OpenConnect (`ocserv`) и точка выхода в интернет.
 - **VM-Client (VM1)** — клиент OpenConnect; 3X-UI заворачивает трафик в туннель.
 
-## Что изменилось по сравнению со скриптами
-
-| Было (нативная установка) | Стало (docker → docker) |
-|----------------|--------------------------|
-| Сервер: apt + certbot + systemd на хосте | контейнер `ocserv` (`server/`) |
-| Клиент: apt + systemd на хосте | контейнер `openconnect` (`client/`) |
-| Учётки генерятся на сервере, копируются в клиент вручную | **единый `.env`** на обе ВМ |
-| pin-sha256 копируется вручную | клиент **определяет pin сам** (self-signed) |
-| Сертификат — только Let's Encrypt (нужен домен) | `CERT_MODE=selfsigned` (без домена) **или** `letsencrypt` |
-
-Ручным остаётся только одно — настройка SOCKS5 в панели 3X-UI (по готовому JSON ниже).
-
 ## Структура
 
 Корень проекта:
@@ -57,37 +45,24 @@
 
 ## Образы в GHCR
 
-Образы `ocserv` и `openconnect` берутся из GitHub Container Registry:
-`ghcr.io/<owner>/ocserv` и `ghcr.io/<owner>/openconnect`. Задаётся в `.env`:
+Образы уже опубликованы в GitHub Container Registry — `ghcr.io/spot94/ocserv` и
+`ghcr.io/spot94/openconnect`. Префикс и тег задаются в `.env` (дефолты подходят):
 
 ```bash
-IMAGE_PREFIX=ghcr.io/<ваш-github-логин>   # в нижнем регистре
+IMAGE_PREFIX=ghcr.io/spot94
 IMAGE_TAG=latest
 ```
 
-Два способа получить образы:
+На ВМ образы просто подтягиваются:
 
-- **Собрать локально** (дефолт в шагах ниже): `docker compose up -d --build` —
-  compose соберёт образ и затегает его именем `IMAGE_PREFIX/...:IMAGE_TAG`.
-- **Подтянуть готовые из GHCR** (без сборки на ВМ):
-  ```bash
-  docker compose pull && docker compose up -d
-  ```
-
-**Публикация вручную** (с машины сборки):
 ```bash
-echo "$GHCR_PAT" | docker login ghcr.io -u <owner> --password-stdin   # PAT: write:packages
-cd server  && docker compose build && docker compose push   # ocserv
-cd ../client && docker compose build && docker compose push  # openconnect
+docker compose pull && docker compose up -d
 ```
 
-**Публикация через CI:** workflow [.github/workflows/build-images.yml](.github/workflows/build-images.yml)
-собирает и пушит оба образа в GHCR при push в `main` и по тегам `v*`
-(на `GITHUB_TOKEN`, без секретов). Тег `latest` — для `main`, `vX.Y.Z` — для релизов.
-
-> Пакеты GHCR по умолчанию **приватные**. Чтобы `docker compose pull` работал на
-> ВМ: либо сделайте пакеты публичными (Packages → Package settings → Change
-> visibility), либо выполните `docker login ghcr.io` на ВМ с PAT (`read:packages`).
+> Если пакеты приватные — сделайте их публичными (Packages → Package settings →
+> Change visibility) или выполните `docker login ghcr.io` на ВМ с PAT
+> (`read:packages`). CI (`.github/workflows/build-images.yml`) пересобирает образы
+> при push в `main` и по тегам `v*`.
 
 ---
 
