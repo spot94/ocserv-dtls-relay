@@ -15,6 +15,8 @@ OC_PORT="${OC_PORT:-443}"
 OC_UDP_PORT="${OC_UDP_PORT:-443}"
 CERT_MODE="${CERT_MODE:-selfsigned}"
 LE_EMAIL="${LE_EMAIL:-admin@${SERVER_HOST}}"
+LE_SKIP_DRYRUN="${LE_SKIP_DRYRUN:-no}"   # yes = пропустить проверочный dry-run
+LE_RETRY_WAIT="${LE_RETRY_WAIT:-600}"    # пауза (сек) перед рестартом после неудачи
 TUNNEL_USER="${TUNNEL_USER:?Need TUNNEL_USER}"
 TUNNEL_PASS="${TUNNEL_PASS:?Need TUNNEL_PASS}"
 CAMO_SECRET="${CAMO_SECRET:-}"
@@ -48,13 +50,19 @@ OCPASSWD="${STATE_DIR}/ocpasswd"
 mkdir -p "${CERT_DIR}" /run/ocserv
 
 # --- 1. Ядро/устройства: tun, forwarding, nonlocal bind ---------------------
-# Нужно для работы туннеля и чтобы 3X-UI мог слушать SOCKS5 на адресе туннеля.
+# sysctl пишем ТОЛЬКО если /proc/sys доступен на запись. В непривилегированном
+# bridge-контейнере он read-only — и это нормально: ip_nonlocal_bind туда уже
+# проставлен через `sysctls:` в compose. Проверка -w убирает шум "Read-only fs".
+set_sysctl() {
+    local path="/proc/sys/${1//.//}"
+    if [[ -w "$path" ]]; then echo "$2" > "$path" 2>/dev/null || true; fi
+}
 if [[ ! -e /dev/net/tun ]]; then
     mkdir -p /dev/net
     mknod /dev/net/tun c 10 200 2>/dev/null || true
 fi
-echo 1 > /proc/sys/net/ipv4/ip_forward           2>/dev/null || true
-echo 1 > /proc/sys/net/ipv4/ip_nonlocal_bind     2>/dev/null || true
+set_sysctl net.ipv4.ip_forward 1
+set_sysctl net.ipv4.ip_nonlocal_bind 1
 
 is_ip() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
@@ -82,21 +90,52 @@ fi
 
 # --- 3. Серверный сертификат по CERT_MODE -----------------------------------
 if [[ "${CERT_MODE}" == "letsencrypt" ]]; then
-    echo "==> CERT_MODE=letsencrypt: получение сертификата для ${SERVER_HOST}..."
-    echo "    (нужна A-запись ${SERVER_HOST} на этот сервер и свободный порт 80)"
+    echo "==> CERT_MODE=letsencrypt для ${SERVER_HOST}"
     LE_LIVE="/etc/letsencrypt/live/${SERVER_HOST}"
-    if [[ ! -d "${LE_LIVE}" ]]; then
-        certbot certonly --standalone \
-            -d "${SERVER_HOST}" \
-            --agree-tos --non-interactive \
-            --preferred-challenges http \
-            -m "${LE_EMAIL}" || {
-                echo "ОШИБКА: не удалось получить сертификат Let's Encrypt." >&2
-                echo "        Проверьте DNS и что порт 80 свободен/проброшен." >&2
-                exit 1
-            }
-    else
+
+    # Единая обработка неудачи: сообщение + пауза (чтобы рестарты контейнера НЕ
+    # спамили ACME) + выход. Боевые лимиты Let's Encrypt тратятся только на шаге
+    # реального выпуска, который выполняется лишь ПОСЛЕ успешного dry-run.
+    le_fail() {
+        echo "ОШИБКА (letsencrypt): $1" >&2
+        echo "        Пауза ${LE_RETRY_WAIT}s перед перезапуском (чтобы не спамить ACME)." >&2
+        echo "        Исправьте причину и передеплойте стек — ждать паузу не обязательно." >&2
+        sleep "${LE_RETRY_WAIT}"
+        exit 1
+    }
+
+    if [[ -d "${LE_LIVE}" ]]; then
+        echo "    Сертификат уже есть в volume — обновляю при необходимости."
         certbot renew --quiet || true
+    else
+        # (1) Пред-проверка DNS. Let's Encrypt не выдаёт сертификаты на IP.
+        if is_ip "${SERVER_HOST}"; then
+            le_fail "SERVER_HOST=${SERVER_HOST} — это IP, а не домен. Для IP используйте CERT_MODE=selfsigned."
+        fi
+        if ! getent hosts "${SERVER_HOST}" >/dev/null 2>&1; then
+            le_fail "домен ${SERVER_HOST} не резолвится. Проверьте A-запись на этот сервер."
+        fi
+
+        LE_ARGS=(certbot certonly --standalone --non-interactive --agree-tos
+                 --preferred-challenges http -m "${LE_EMAIL}" -d "${SERVER_HOST}")
+
+        # (2) Проверочный DRY-RUN против staging. Он реально дёргает ACME-challenge
+        #     (проверяет DNS + доступность порта 80 СНАРУЖИ), но НЕ расходует боевые
+        #     лимиты. Именно отсутствие этой проверки раньше выжигало лимит
+        #     "5 неудачных авторизаций/час", когда порт 80 не был проброшен.
+        if [[ "${LE_SKIP_DRYRUN}" != "yes" ]]; then
+            echo "    Проверка через --dry-run (staging), боевые лимиты не тратятся..."
+            if ! "${LE_ARGS[@]}" --dry-run; then
+                le_fail "dry-run не прошёл. Обычно причина — порт 80/tcp НЕ проброшен снаружи (в compose раскомментируйте строку \"80:80/tcp\") либо неверная A-запись ${SERVER_HOST}. Боевые лимиты НЕ затронуты."
+            fi
+            echo "    dry-run OK → запрашиваю боевой сертификат."
+        fi
+
+        # (3) Боевой выпуск. Сюда попадаем только когда dry-run подтвердил
+        #     доступность — значит любой отказ здесь это, как правило, rate-limit.
+        if ! "${LE_ARGS[@]}"; then
+            le_fail "боевой выпуск не удался — вероятно, действует rate-limit Let's Encrypt. Он снимется сам; после рестарта сертификат выпустится."
+        fi
     fi
     SERVER_CERT="${LE_LIVE}/fullchain.pem"
     SERVER_KEY="${LE_LIVE}/privkey.pem"
